@@ -142,7 +142,27 @@ export interface StudentEngagement {
   poseDistribution?: Record<string, number>;        // forward / down / side / away, % of frames
   expressionDistribution?: Record<string, number>;  // attentive / neutral / drowsy / yawning
   postureDistribution?: Record<string, number>;     // hand_raised / leaning_in / neutral / head_down / slouched
-  timeline?: { t: number; score: number }[];        // seconds into the lesson, focus 0–100
+  timeline?: TimelinePoint[];                       // one point per droid scan of this student
+}
+
+// One droid scan of one student. `t` is seconds into the lesson; `at` is the exact
+// clock time of the scan (ISO), which older reports do not have.
+export interface TimelinePoint {
+  t: number;
+  score: number;               // focus 0–100
+  at?: string;
+  pose?: string;
+  expression?: string;
+  posture?: string;
+}
+
+// One droid scan of the whole class, if the droid sends them.
+export interface ScanRecord {
+  at: string;                  // ISO time of the scan
+  facesDetected: number;
+  avgScore: number;            // class focus 0–100
+  level?: EngagementLevel;
+  noise?: number;              // room loudness 0–1
 }
 
 export interface DroidObservation {
@@ -166,6 +186,8 @@ export interface SessionReport {
   droidObservations: DroidObservation[];
   status: "completed" | "in_progress";
   noiseDistribution?: Record<string, number>;       // quiet / moderate / loud, % of the lesson
+  startedAt?: string;          // ISO, set by the backend from date + startTime
+  scans?: ScanRecord[];
 }
 
 export interface MonthlyReportSummary {

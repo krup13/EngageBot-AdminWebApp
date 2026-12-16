@@ -2,7 +2,8 @@
 // screen layout when the page is printed (see `print:` classes in reports/page.tsx).
 // Every figure is computed from the session reports passed in; nothing here is sample data.
 
-import type { SessionReport, StudentEngagement } from "@/lib/types";
+import type { SessionReport, StudentEngagement, TimelinePoint } from "@/lib/types";
+import { SCAN_INTERVAL_SEC, clock, hasExactTimes, lessonStart, pointTime, scanLog, seenRange } from "@/lib/scans";
 
 // Paper is always white, so these colours are fixed rather than theme tokens.
 const INK = "#1C1C1C";
@@ -62,30 +63,37 @@ function breakdownOf(students: StudentEngagement[]): Record<Level, number> {
   return { high: share("high"), medium: share("medium"), low: share("low") };
 }
 
-// Class focus across the lesson: every student's timeline averaged into equal time buckets.
-function classCurve(session: SessionReport): { min: number; score: number }[] {
-  const points = session.studentEngagements.flatMap((s) => s.timeline ?? []);
-  if (points.length < 2) return [];
-  const lastSec = Math.max(...points.map((p) => p.t));
+// Class focus across the lesson: every scan averaged into equal time buckets, labelled by clock time.
+type CurvePoint = { label: string; score: number };
+
+function classCurve(session: SessionReport): CurvePoint[] {
+  const start = lessonStart(session);
+  const timed = session.studentEngagements
+    .flatMap((s) => s.timeline ?? [])
+    .map((p) => ({ at: pointTime(p, start), score: p.score }))
+    .filter((p): p is { at: Date; score: number } => !!p.at);
+  if (timed.length < 2) return [];
+  const first = Math.min(...timed.map((p) => p.at.getTime()));
+  const lastSec = (Math.max(...timed.map((p) => p.at.getTime())) - first) / 1000;
   const bucketSec = Math.max(60, Math.ceil(lastSec / 24 / 60) * 60); // about 24 points, whole minutes
   const buckets = new Map<number, number[]>();
-  for (const p of points) {
-    const b = Math.floor(p.t / bucketSec);
+  for (const p of timed) {
+    const b = Math.floor((p.at.getTime() - first) / 1000 / bucketSec);
     buckets.set(b, [...(buckets.get(b) ?? []), p.score]);
   }
   return [...buckets.entries()]
     .sort((a, b) => a[0] - b[0])
-    .map(([b, scores]) => ({ min: round((b * bucketSec) / 60), score: round(avg(scores)) }));
+    .map(([b, scores]) => ({ label: clock(new Date(first + b * bucketSec * 1000), false), score: round(avg(scores)) }));
 }
 
-function lowestPoint(curve: { min: number; score: number }[]): string {
+function lowestPoint(curve: CurvePoint[]): string {
   if (curve.length < 2) return "—";
   const low = curve.reduce((a, b) => (b.score < a.score ? b : a));
-  return `min ${low.min} (${low.score}%)`;
+  return `${low.label} (${low.score}%)`;
 }
 
 // A student's timeline reduced to at most `n` evenly spaced averages, for a sparkline.
-function trendOf(timeline: { t: number; score: number }[] | undefined, n = 10): number[] {
+function trendOf(timeline: TimelinePoint[] | undefined, n = 10): number[] {
   if (!timeline || timeline.length < 2) return [];
   const size = Math.ceil(timeline.length / n);
   const out: number[] = [];
@@ -457,8 +465,11 @@ function LessonPage({ session }: { session: SessionReport }) {
   const rows = session.studentEngagements.filter((e) => !isUnrecognised(e)).sort((a, b) => a.focusScore - b.focusScore);
   const unknown = session.studentEngagements.filter(isUnrecognised);
   const minutes = minutesBetween(session.startTime, session.endTime);
+  const scans = scanLog(session);
+  const exact = hasExactTimes(session);
 
   return (
+    <>
     <section style={{ breakBefore: "page" }}>
       <div className="flex justify-between items-end gap-6 pb-2.5 mb-4" style={{ borderBottom: `1px solid ${RULE}` }}>
         <div>
@@ -466,6 +477,11 @@ function LessonPage({ session }: { session: SessionReport }) {
             {session.classGroup} · {session.startTime}–{session.endTime || "in progress"}{minutes !== null ? ` (${minutes} min)` : ""} · {session.teacherName} · {session.droidId}
           </p>
           <p className="text-[18px] font-semibold leading-tight" style={{ color: INK }}>{session.subject}</p>
+          {scans.length > 0 && (
+            <p className="text-[10px] mt-0.5" style={{ color: MUTED }}>
+              {scans.length} scans, {clock(scans[0].at)}–{clock(scans[scans.length - 1].at)} · full scan log after the student list
+            </p>
+          )}
         </div>
         <div className="text-right">
           <p className="text-[9px] uppercase tracking-[0.08em]" style={{ color: MUTED }}>Class focus</p>
@@ -478,7 +494,7 @@ function LessonPage({ session }: { session: SessionReport }) {
           <h2 className="text-[13px] font-semibold">Focus during this lesson</h2>
           <p className="text-[10px] mb-1" style={{ color: MUTED }}>Class average. The shaded band is the lowest stretch.</p>
           {curve.length >= 2
-            ? <LineChart xs={curve.map((p) => String(p.min))} ys={curve.map((p) => p.score)} xTitle="Minutes into the lesson" shadeLowest />
+            ? <LineChart xs={curve.map((p) => p.label)} ys={curve.map((p) => p.score)} xTitle="Time" shadeLowest />
             : <p className="py-6 text-[10.5px]" style={{ color: MUTED }}>Not enough timeline data for a chart.</p>}
         </div>
         <div>
@@ -514,8 +530,8 @@ function LessonPage({ session }: { session: SessionReport }) {
         <p className="text-[10.5px]" style={{ color: MUTED }}>No enrolled students were recognised in this lesson.</p>
       ) : (
         <Table
-          head={["Student", "Level", "Focus", "Trend", "Most of the time", "Distracted"]}
-          numeric={[2, 5]}
+          head={["Student", "Level", "Focus", "Trend", "Seen", "Most of the time", "Distracted"]}
+          numeric={[2, 6]}
           rows={rows.map((e) => {
             const l = levelOf(e.focusScore);
             return [
@@ -523,12 +539,56 @@ function LessonPage({ session }: { session: SessionReport }) {
               <span key="l" className="rounded-full px-2 py-px text-[10px] font-medium capitalize" style={{ background: LEVEL_BG[l], color: LEVEL_TEXT[l] }}>{l}</span>,
               `${e.focusScore}%`,
               <Sparkline key="s" values={trendOf(e.timeline)} color={LEVEL_COLOR[l]} />,
+              <span key="seen" className="whitespace-nowrap" style={{ color: MUTED }}>{seenRange(e, session)}</span>,
               <span key="m" style={{ color: MUTED }}>{mostlyOf({ pose: e.poseDistribution, expression: e.expressionDistribution, posture: e.postureDistribution })}</span>,
               `${e.distractedCount}×`,
             ];
           })}
         />
       )}
+    </section>
+    {scans.length > 0 && <ScanLogPages scans={scans} exact={exact} />}
+    </>
+  );
+}
+
+// Every scan of the lesson with its time, in four columns of 5-minute blocks, each block
+// with its own header so a column read on its own still makes sense.
+const SCANS_PER_BLOCK = (5 * 60) / SCAN_INTERVAL_SEC;
+
+function ScanLogPages({ scans, exact }: { scans: ReturnType<typeof scanLog>; exact: boolean }) {
+  const hasLow = scans.some((r) => !Number.isNaN(r.low));
+  const cols = hasLow ? "grid-cols-[1fr_2.2em_2.8em_2em]" : "grid-cols-[1fr_2.2em_2.8em]";
+  const blocks: (typeof scans)[] = [];
+  for (let i = 0; i < scans.length; i += SCANS_PER_BLOCK) blocks.push(scans.slice(i, i + SCANS_PER_BLOCK));
+  return (
+    <section className="mt-5">
+      <h2 className="text-[13px] font-semibold" style={{ breakAfter: "avoid" }}>Scan log</h2>
+      <p className="text-[10px] mb-2" style={{ color: MUTED, breakAfter: "avoid", breakInside: "avoid" }}>
+        Every scan the droid made, every {SCAN_INTERVAL_SEC} seconds: the time, how many students it saw (Seen), the class
+        focus{hasLow ? ", and how many of them were below 35% (Low)" : ""}.
+        {exact ? "" : " Times are worked out from the lesson start, which is recorded to the minute."}
+      </p>
+      <div className="text-[9px] tabular-nums" style={{ columnCount: 4, columnGap: "12px", columnRule: `1px solid ${RULE}` }}>
+        {blocks.map((block, bi) => (
+          <div key={bi} className="mb-2" style={{ breakInside: "avoid" }}>
+            <div className={`grid ${cols} gap-x-1 px-1 py-0.5 text-[8px] font-medium`} style={{ color: MUTED, background: "#F6F4EF" }}>
+              <span>Time</span><span className="text-right">Seen</span><span className="text-right">Focus</span>{hasLow && <span className="text-right">Low</span>}
+            </div>
+            {block.map((r, i) => {
+              const l = levelOf(r.avgScore);
+              return (
+                <div key={i} className={`grid ${cols} gap-x-1 px-1`} style={{ borderTop: `1px solid ${RULE}` }}>
+                  <span>{clock(r.at)}</span>
+                  <span className="text-right">{r.faces}</span>
+                  <span className="text-right font-semibold" style={{ color: LEVEL_TEXT[l] }}>{r.avgScore}%</span>
+                  {hasLow && <span className="text-right" style={{ color: r.low ? LEVEL_TEXT.low : MUTED }}>{Number.isNaN(r.low) ? "—" : r.low}</span>}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

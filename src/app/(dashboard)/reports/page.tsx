@@ -9,7 +9,9 @@ import {
   Users,
   CheckCircle,
   Cpu,
+  Clock,
 } from "lucide-react";
+import { SCAN_INTERVAL_SEC, clock, hasExactTimes, scanLog, seenRange } from "@/lib/scans";
 import { TabToggle } from "@/components/ui/TabToggle";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { StatCard } from "@/components/dashboard/StatCard";
@@ -73,13 +75,14 @@ const MONTHS = [
 
 // ── Sub-components ────────────────────────────────────────────────────────────
 
-function StudentTable({ engagements }: { engagements: StudentEngagement[] }) {
+function StudentTable({ session }: { session: SessionReport }) {
+  const engagements: StudentEngagement[] = session.studentEngagements;
   return (
     <div className="border-t border-border overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
           <tr className="bg-subtle border-b border-border">
-            {["Student", "Engagement", "Focus", "Distractions", "Participation"].map((h) => (
+            {["Student", "Engagement", "Focus", "Distractions", "Participation", "Seen by droid"].map((h) => (
               <th
                 key={h}
                 className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide"
@@ -102,10 +105,57 @@ function StudentTable({ engagements }: { engagements: StudentEngagement[] }) {
               <td className="px-4 py-2.5 text-text">{se.focusScore}%</td>
               <td className="px-4 py-2.5 text-text">{se.distractedCount}</td>
               <td className="px-4 py-2.5 text-text">{se.participationScore}%</td>
+              <td className="px-4 py-2.5 text-muted font-mono text-xs whitespace-nowrap">{seenRange(se, session)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+// Every scan the droid made in the lesson, with its time.
+function ScanLogTable({ session }: { session: SessionReport }) {
+  const scans = scanLog(session);
+  if (scans.length === 0) {
+    return <p className="border-t border-border px-5 py-4 text-sm text-muted">No scans were recorded for this lesson.</p>;
+  }
+  const hasLow = scans.some((r) => !Number.isNaN(r.low));
+  return (
+    <div className="border-t border-border">
+      <p className="px-5 py-3 text-xs text-muted">
+        {scans.length} scans, every {SCAN_INTERVAL_SEC} seconds, from{" "}
+        <span className="font-mono text-text">{clock(scans[0].at)}</span> to{" "}
+        <span className="font-mono text-text">{clock(scans[scans.length - 1].at)}</span>.
+        {hasExactTimes(session) ? "" : " Times are worked out from the lesson start, which is recorded to the minute."}
+      </p>
+      <div className="max-h-96 overflow-y-auto border-t border-border">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0">
+            <tr className="bg-subtle border-b border-border">
+              {["Time", "Students seen", "Class focus", "Level", ...(hasLow ? ["Low focus"] : [])].map((h) => (
+                <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide">
+                  {h}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-border">
+            {scans.map((r, i) => {
+              const level: EngagementLevel = r.avgScore >= 65 ? "high" : r.avgScore >= 35 ? "medium" : "low";
+              return (
+                <tr key={i} className="hover:bg-subtle">
+                  <td className="px-4 py-2 font-mono text-xs text-text">{clock(r.at)}</td>
+                  <td className="px-4 py-2 text-text">{r.faces}</td>
+                  <td className="px-4 py-2 text-text">{r.avgScore}%</td>
+                  <td className="px-4 py-2"><Badge label={capitalize(level)} variant={engagementVariant(level)} /></td>
+                  {hasLow && <td className="px-4 py-2 text-text">{Number.isNaN(r.low) ? "—" : r.low}</td>}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -139,7 +189,7 @@ export default function ReportsPage() {
   const [classFilter, setClassFilter] = useState("all");
   const [registeredClasses, setRegisteredClasses] = useState<string[]>([]);
   const [expandedSessions, setExpandedSessions] = useState<Set<string>>(new Set());
-  const [expandedSection, setExpandedSection] = useState<Map<string, "students" | "droid">>(
+  const [expandedSection, setExpandedSection] = useState<Map<string, "students" | "droid" | "scans">>(
     new Map()
   );
   const [printingSession, setPrintingSession] = useState<string | null>(null);
@@ -235,7 +285,7 @@ export default function ReportsPage() {
     }))
     .sort((a, b) => b.avgEngagement - a.avgEngagement);
 
-  function toggleSection(sessionId: string, section: "students" | "droid") {
+  function toggleSection(sessionId: string, section: "students" | "droid" | "scans") {
     setExpandedSection((prev) => {
       const next = new Map(prev);
       if (next.get(sessionId) === section) next.delete(sessionId);
@@ -433,6 +483,21 @@ export default function ReportsPage() {
                         />
                       </button>
                       <button
+                        onClick={() => toggleSection(session.id, "scans")}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors ${
+                          sectionOpen === "scans"
+                            ? "bg-primary-light border-primary/30 text-primary"
+                            : "bg-surface border-border text-muted hover:bg-subtle"
+                        }`}
+                      >
+                        <Clock size={13} />
+                        Scan Log
+                        <ChevronDown
+                          size={13}
+                          className={`transition-transform ${sectionOpen === "scans" ? "rotate-180" : ""}`}
+                        />
+                      </button>
+                      <button
                         onClick={() => setPrintingSession(session.id)}
                         className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-border text-muted hover:bg-subtle transition-colors"
                       >
@@ -443,11 +508,12 @@ export default function ReportsPage() {
                   </div>
 
                   {sectionOpen === "students" && (
-                    <StudentTable engagements={session.studentEngagements} />
+                    <StudentTable session={session} />
                   )}
                   {sectionOpen === "droid" && (
                     <ObservationsList observations={session.droidObservations} />
                   )}
+                  {sectionOpen === "scans" && <ScanLogTable session={session} />}
                 </div>
               );
             })
@@ -588,7 +654,13 @@ export default function ReportsPage() {
                                       Student Engagement
                                     </p>
                                   </div>
-                                  <StudentTable engagements={session.studentEngagements} />
+                                  <StudentTable session={session} />
+                                  <div className="px-4 pt-3 pb-1 border-t border-border mt-2">
+                                    <p className="text-xs font-semibold text-muted uppercase tracking-wide">
+                                      Scan Log
+                                    </p>
+                                  </div>
+                                  <ScanLogTable session={session} />
                                   <div className="px-4 pt-3 pb-1 border-t border-border mt-2">
                                     <p className="text-xs font-semibold text-muted uppercase tracking-wide">
                                       Droid Observations
