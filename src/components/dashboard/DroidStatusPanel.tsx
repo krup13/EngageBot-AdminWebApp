@@ -5,7 +5,7 @@ interface DroidEntry {
   id: string;
   serial: string;
   room: string;
-  battery: number;
+  battery: number | null; // null: no reading (not reported yet, or no readable battery)
   status: string;
 }
 
@@ -40,7 +40,7 @@ export function DroidStatusPanel({ droids, uptimePercent = 95 }: DroidStatusPane
                 </div>
               </div>
               <div className="flex flex-col items-end gap-0.5">
-                <span className="text-xs text-muted">{d.battery}%</span>
+                <span className="text-xs text-muted">{d.battery !== null ? `${d.battery}%` : "—"}</span>
                 <div className="flex items-center gap-1">
                   {isOffline ? (
                     <WifiOff size={12} className="text-error" />

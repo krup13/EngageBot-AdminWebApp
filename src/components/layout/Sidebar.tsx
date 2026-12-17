@@ -12,6 +12,7 @@ import {
   Calendar,
   BarChart2,
   Settings,
+  ScrollText,
   LogOut,
 } from "lucide-react";
 import { signOut } from "@/lib/auth";
@@ -25,6 +26,7 @@ const navItems = [
   { label: "Droids", href: "/droids", icon: Cpu },
   { label: "Schedules", href: "/schedules", icon: Calendar },
   { label: "Reports", href: "/reports", icon: BarChart2 },
+  { label: "Audit Log", href: "/audit-logs", icon: ScrollText },
   { label: "Settings", href: "/settings", icon: Settings },
 ];
 

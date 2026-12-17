@@ -2,12 +2,12 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, ArrowUpDown, MoreVertical, GraduationCap } from "lucide-react";
+import { Search, ArrowUpDown, MoreVertical, GraduationCap, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
 import { StatusBadge } from "@/components/ui/Badge";
 import { AlertBanner } from "@/components/ui/AlertBanner";
-import { getStudents, updateStudent } from "@/lib/api/students";
+import { getStudents, updateStudent, deleteStudent } from "@/lib/api/students";
 import { getClassrooms } from "@/lib/api/classrooms";
 import { Student } from "@/lib/types";
 
@@ -22,6 +22,11 @@ export default function StudentsPage() {
   const [editClass, setEditClass] = useState("");
   const [icError, setIcError] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Delete confirmation
+  const [deleting, setDeleting] = useState<Student | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     getStudents().then(setStudents);
@@ -59,6 +64,26 @@ export default function StudentsPage() {
     );
     setSaving(false);
     setEditStudent(null);
+  }
+
+  function openDelete(student: Student) {
+    setDeleteError(null);
+    setDeleting(student);
+  }
+
+  async function handleDelete() {
+    if (!deleting) return;
+    setRemoving(true);
+    setDeleteError(null);
+    try {
+      await deleteStudent(deleting.id);
+      setStudents((prev) => prev.filter((s) => s.id !== deleting.id));
+      setDeleting(null);
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Could not delete the student.");
+    } finally {
+      setRemoving(false);
+    }
   }
 
   return (
@@ -117,7 +142,7 @@ export default function StudentsPage() {
               <th className="text-left text-xs font-medium text-muted px-4 py-3">CLASS GROUP</th>
               <th className="text-left text-xs font-medium text-muted px-4 py-3">SOURCE</th>
               <th className="text-left text-xs font-medium text-muted px-4 py-3">STATUS</th>
-              <th className="w-10 px-4 py-3" />
+              <th className="w-20 px-4 py-3" />
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -139,12 +164,24 @@ export default function StudentsPage() {
                 </td>
                 <td className="px-4 py-3"><StatusBadge status={s.status} /></td>
                 <td className="px-4 py-3">
-                  <button
-                    onClick={() => openEdit(s)}
-                    className="text-muted hover:text-text p-1 rounded transition-colors"
-                  >
-                    <MoreVertical size={16} />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => openEdit(s)}
+                      title={`Edit ${s.name}`}
+                      aria-label={`Edit ${s.name}`}
+                      className="text-muted hover:text-text p-1 rounded transition-colors"
+                    >
+                      <MoreVertical size={16} />
+                    </button>
+                    <button
+                      onClick={() => openDelete(s)}
+                      title={`Delete ${s.name}`}
+                      aria-label={`Delete ${s.name}`}
+                      className="text-muted hover:text-error p-1 rounded transition-colors"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}
@@ -220,6 +257,37 @@ export default function StudentsPage() {
             <div className="flex justify-end gap-3 pt-2 border-t border-border">
               <Button variant="ghost" onClick={() => setEditStudent(null)}>Cancel Changes</Button>
               <Button onClick={handleSave} loading={saving}>Save Record</Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Delete student */}
+      <Modal
+        open={!!deleting}
+        onClose={() => setDeleting(null)}
+        title={deleting ? `Delete ${deleting.name}?` : "Delete student?"}
+        subtitle={deleting ? `${deleting.studentId} · ${deleting.classGroup || "No class"}` : undefined}
+      >
+        {deleting && (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-text">
+              This permanently removes the student&apos;s record, their enrolled face data, and their results
+              from past session reports. Class averages already recorded in those reports are not recalculated.
+            </p>
+            <p className="text-xs text-muted">
+              Research data already sent for emotion analysis stays, under an anonymous ID only.
+              This cannot be undone.
+            </p>
+            {deleteError && (
+              <p className="text-sm text-error bg-error-bg border border-error-border rounded-lg px-3 py-2">{deleteError}</p>
+            )}
+            <div className="flex justify-end gap-3 pt-2 border-t border-border">
+              <Button variant="ghost" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button variant="danger" onClick={handleDelete} loading={removing}>
+                <Trash2 size={14} />
+                Delete Student
+              </Button>
             </div>
           </div>
         )}
