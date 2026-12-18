@@ -1,9 +1,13 @@
 "use client";
 
-import { Cpu, Sun, Moon, Monitor, Check, Globe } from "lucide-react";
+import { useState } from "react";
+import { Cpu, Sun, Moon, Monitor, Check, Globe, KeyRound } from "lucide-react";
 import { useTheme } from "@/context/ThemeContext";
 import { TabToggle } from "@/components/ui/TabToggle";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
+import { changePassword, MIN_PASSWORD_LENGTH } from "@/lib/api/account";
 
 type ThemeOption = "light" | "dark" | "system";
 
@@ -72,11 +76,68 @@ function SettingsCard({ children }: { children: React.ReactNode }) {
   );
 }
 
+function ChangePasswordForm() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setDone(false);
+    if (!current) return setError("Enter your current password.");
+    if (next.length < MIN_PASSWORD_LENGTH) return setError(`The new password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+    if (next !== confirm) return setError("The two new passwords don't match.");
+    if (next === current) return setError("The new password must be different from the current one.");
+    setSaving(true);
+    setError(null);
+    try {
+      await changePassword(current, next);
+      setDone(true);
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not change the password.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <div>
+        <p className="text-sm font-semibold text-text mb-0.5">Change Password</p>
+        <p className="text-xs text-muted">You stay signed in on this device after changing it.</p>
+      </div>
+      {error && <p className="text-sm text-error bg-error-bg border border-error-border rounded-lg px-3 py-2">{error}</p>}
+      {done && <p className="text-sm text-success bg-success-bg border border-success/30 rounded-lg px-3 py-2">Password changed.</p>}
+      <Input label="Current password" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <Input label="New password" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} hint={`At least ${MIN_PASSWORD_LENGTH} characters.`} />
+        <Input label="Confirm new password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+      </div>
+      <div className="flex justify-end">
+        <Button type="submit" loading={saving}><KeyRound size={14} />Change Password</Button>
+      </div>
+    </form>
+  );
+}
+
 export default function SettingsPage() {
   const { theme, setTheme, language, setLanguage } = useTheme();
 
   return (
     <div className="p-6 flex flex-col gap-8 max-w-2xl">
+
+      {/* ── Account ─────────────────────────────────────────────────────────── */}
+      <SettingsSection title="Account">
+        <SettingsCard>
+          <ChangePasswordForm />
+        </SettingsCard>
+      </SettingsSection>
 
       {/* ── Appearance ──────────────────────────────────────────────────────── */}
       <SettingsSection title="Appearance">

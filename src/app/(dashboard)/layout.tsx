@@ -16,6 +16,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/droids": "EngageBot Droids",
   "/schedules": "Class Schedules",
   "/reports": "Reports",
+  "/audit-logs": "Audit Log",
   "/settings": "Settings",
   "/register": "Registration Hub",
   "/register/teacher": "Register Teacher",

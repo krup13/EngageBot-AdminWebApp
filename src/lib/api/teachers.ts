@@ -20,3 +20,8 @@ export async function updateTeacher(id: string, patch: UpdateTeacherInput): Prom
 export async function deleteTeacher(id: string): Promise<void> {
   await apiClient.delete(`/teachers/${id}`);
 }
+
+// Admin sets a new temporary password; the teacher can change it after logging in.
+export async function resetTeacherPassword(id: string, password: string): Promise<void> {
+  await apiClient.post(`/teachers/${id}/reset-password`, { password });
+}

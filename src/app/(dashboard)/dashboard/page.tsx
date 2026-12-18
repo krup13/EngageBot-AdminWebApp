@@ -55,7 +55,9 @@ export default function DashboardPage() {
   const offlineDroids = droids.filter((d) => d.status === "offline").length;
 
   // Hardware alert from real fleet data: first offline droid, else first low-battery one.
-  const attentionDroid = droids.find((d) => d.status === "offline") ?? droids.find((d) => d.battery < 20);
+  // Battery only counts once the droid has reported a real reading.
+  const attentionDroid = droids.find((d) => d.status === "offline")
+    ?? droids.find((d) => d.lastPingAt && d.battery !== null && d.battery < 20);
   const hardwareMsg = attentionDroid
     ? attentionDroid.status === "offline"
       ? `Droid ${attentionDroid.droidId} (${attentionDroid.serialNumber}) in ${attentionDroid.assignedRoom} is offline — last ping ${attentionDroid.lastPing}.`
@@ -69,7 +71,7 @@ export default function DashboardPage() {
     id: d.droidId,
     serial: d.serialNumber,
     room: d.assignedRoom,
-    battery: d.battery,
+    battery: d.lastPingAt ? d.battery : null,
     status: d.status,
   }));
 

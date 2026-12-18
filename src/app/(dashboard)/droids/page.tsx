@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Search, Plus, Cpu, Wifi, WifiOff, Battery, Pencil, Trash2 } from "lucide-react";
+import { Search, Plus, Cpu, Wifi, WifiOff, Battery, Pencil, Trash2, Thermometer, Zap, Camera, Mic, AlertTriangle } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
@@ -15,10 +15,42 @@ type FilterTab = "all" | "online" | "attention";
 
 const UNASSIGNED = "Unassigned";
 
-// Battery and last ping are reported by the droid itself; before its first heartbeat
-// there is nothing real to show.
+// Battery, last ping and health are reported by the droid itself; before its first
+// heartbeat there is nothing real to show.
 const hasReported = (d: Droid) => !!d.lastPingAt;
-const needsAttention = (d: Droid) => d.status === "offline" || (hasReported(d) && d.battery < 20);
+const REFRESH_MS = 60_000; // droids report every minute
+const HOT_C = 80;          // the Pi slows itself down from about 80 °C
+
+// Why a droid needs someone to look at it. Health only counts while it is online,
+// since an offline droid's last report may be stale.
+function attentionReasons(d: Droid): string[] {
+  if (d.status === "inactive") return [];
+  if (d.status === "offline") return ["Not reporting in (offline)"];
+  if (!hasReported(d)) return [];
+  const h = d.health ?? {};
+  const reasons: string[] = [];
+  if (d.battery !== null && d.battery < 20) reasons.push(`Battery low (${d.battery}%)`);
+  if (h.underVoltage) reasons.push("Power supply too weak");
+  if (h.cpuTempC !== undefined && h.cpuTempC >= HOT_C) reasons.push(`Overheating (${h.cpuTempC} °C)`);
+  if (h.cameraOk === false) reasons.push("Camera not working");
+  if (h.micOk === false) reasons.push("Microphone not working");
+  return reasons;
+}
+const needsAttention = (d: Droid) => attentionReasons(d).length > 0;
+
+function wifiLabel(dbm: number): { text: string; cls: string } {
+  if (dbm >= -60) return { text: "Strong", cls: "text-success" };
+  if (dbm >= -70) return { text: "OK", cls: "text-success" };
+  if (dbm >= -80) return { text: "Weak", cls: "text-warning" };
+  return { text: "Very weak", cls: "text-error" };
+}
+
+function formatUptime(sec: number): string {
+  const d = Math.floor(sec / 86400);
+  const h = Math.floor((sec % 86400) / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return d > 0 ? `${d}d ${h}h` : h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
 
 const fieldCls =
   "w-full rounded-lg border border-border px-3 py-2.5 text-sm bg-surface outline-none focus:border-primary focus:ring-1 focus:ring-primary";
@@ -47,6 +79,9 @@ export default function DroidsPage() {
   useEffect(() => {
     getDroids().then(setDroids);
     getClassrooms().then(setClassrooms);
+    // Keep online/offline and health current while the page is open.
+    const timer = setInterval(() => { getDroids().then(setDroids).catch(() => {}); }, REFRESH_MS);
+    return () => clearInterval(timer);
   }, []);
 
   const attentionDroids = droids.filter(needsAttention);
@@ -197,7 +232,7 @@ export default function DroidsPage() {
         open={!!editing}
         onClose={() => setEditing(null)}
         title={editing ? `Edit ${editing.droidId}` : "Edit droid"}
-        subtitle="Battery and last ping are reported by the droid and can't be edited."
+        subtitle="Battery, last ping and health are reported by the droid and can't be edited."
       >
         {editing && (
           <div className="flex flex-col gap-4">
@@ -296,9 +331,12 @@ function DroidCard({ droid, onEdit, onDelete }: { droid: Droid; onEdit: () => vo
   const isOffline = droid.status === "offline";
   const isInactive = droid.status === "inactive";
   const reported = hasReported(droid);
-  const batteryColor = !reported
+  const battery = reported ? droid.battery : null;
+  const batteryColor = battery === null
     ? "text-muted"
-    : droid.battery > 50 ? "text-success" : droid.battery > 20 ? "text-warning" : "text-error";
+    : battery > 50 ? "text-success" : battery > 20 ? "text-warning" : "text-error";
+  const health = reported && !isOffline ? droid.health : undefined;
+  const reasons = attentionReasons(droid);
 
   return (
     <div className={`bg-surface rounded-xl border p-4 flex flex-col gap-3 hover:shadow-sm transition-shadow
@@ -310,6 +348,7 @@ function DroidCard({ droid, onEdit, onDelete }: { droid: Droid; onEdit: () => vo
           <p className="text-xs text-muted truncate">{droid.serialNumber}</p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          {health?.inLesson && <span className="text-[10px] font-semibold uppercase tracking-wide text-primary bg-primary-light rounded-full px-2 py-0.5">In lesson</span>}
           <StatusBadge status={droid.status} />
           <button onClick={onEdit} title={`Edit ${droid.droidId}`} aria-label={`Edit ${droid.droidId}`} className="text-muted hover:text-text p-1.5 rounded transition-colors">
             <Pencil size={14} />
@@ -326,12 +365,47 @@ function DroidCard({ droid, onEdit, onDelete }: { droid: Droid; onEdit: () => vo
       </div>
 
       <div className="flex items-center justify-between text-xs text-muted border-t border-border pt-2">
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1" title={reported && battery === null ? "This droid can't read a battery level (e.g. a plain power bank)" : undefined}>
           <Battery size={13} className={batteryColor} />
-          <span className={`font-medium ${batteryColor}`}>{reported ? `${droid.battery}%` : "—"}</span>
+          <span className={`font-medium ${batteryColor}`}>{battery !== null ? `${battery}%` : reported ? "No reading" : "—"}</span>
           <span className="ml-1">Firmware: {droid.firmware || "—"}</span>
         </div>
       </div>
+
+      {health && (
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-muted">
+          {health.cpuTempC !== undefined && (
+            <span className="flex items-center gap-1">
+              <Thermometer size={12} className={health.cpuTempC >= HOT_C ? "text-error" : ""} />
+              <span className={health.cpuTempC >= HOT_C ? "text-error font-medium" : ""}>{health.cpuTempC} °C</span>
+            </span>
+          )}
+          {health.wifiSignalDbm !== undefined && (() => {
+            const w = wifiLabel(health.wifiSignalDbm);
+            return (
+              <span className="flex items-center gap-1" title={`${health.wifiSignalDbm} dBm`}>
+                <Wifi size={12} className={w.cls} />Wi-Fi <span className={`font-medium ${w.cls}`}>{w.text}</span>
+              </span>
+            );
+          })()}
+          {health.cameraOk !== undefined && (
+            <span className={`flex items-center gap-1 ${health.cameraOk ? "" : "text-error font-medium"}`}>
+              <Camera size={12} />Camera {health.cameraOk ? "OK" : "not working"}
+            </span>
+          )}
+          {health.micOk !== undefined && (
+            <span className={`flex items-center gap-1 ${health.micOk ? "" : "text-error font-medium"}`}>
+              <Mic size={12} />Mic {health.micOk ? "OK" : "not working"}
+            </span>
+          )}
+          {health.underVoltage !== undefined && (
+            <span className={`flex items-center gap-1 ${health.underVoltage ? "text-error font-medium" : ""}`}>
+              <Zap size={12} />Power {health.underVoltage ? "too weak" : "OK"}
+            </span>
+          )}
+          {health.uptimeSec !== undefined && <span>On for {formatUptime(health.uptimeSec)}</span>}
+        </div>
+      )}
 
       <div className="flex items-center gap-1.5 text-xs text-muted">
         {isOffline
@@ -339,7 +413,16 @@ function DroidCard({ droid, onEdit, onDelete }: { droid: Droid; onEdit: () => vo
           : <Wifi size={12} className={isInactive ? "text-muted" : "text-success"} />
         }
         Last ping: {droid.lastPing}
+        {health?.ipAddress && <span className="ml-auto font-mono">{health.ipAddress}</span>}
       </div>
+
+      {reasons.length > 0 && (
+        <ul className="text-xs text-error bg-error-bg border border-error-border rounded-lg px-2.5 py-1.5 flex flex-col gap-0.5">
+          {reasons.map((r) => (
+            <li key={r} className="flex items-center gap-1.5"><AlertTriangle size={11} className="shrink-0" />{r}</li>
+          ))}
+        </ul>
+      )}
 
       {droid.telemetryNotes && <p className="text-xs text-muted border-t border-border pt-2">{droid.telemetryNotes}</p>}
     </div>

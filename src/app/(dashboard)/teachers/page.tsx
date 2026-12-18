@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Search, MoreVertical, Download, UserPlus, CalendarClock, Pencil, Trash2, X, AlertCircle, ArrowRight } from "lucide-react";
+import { Search, MoreVertical, Download, UserPlus, CalendarClock, Pencil, Trash2, X, AlertCircle, ArrowRight, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
-import { getTeachers, updateTeacher, deleteTeacher } from "@/lib/api/teachers";
+import { getTeachers, updateTeacher, deleteTeacher, resetTeacherPassword } from "@/lib/api/teachers";
+import { MIN_PASSWORD_LENGTH } from "@/lib/api/account";
+import { Input } from "@/components/ui/Input";
 import { getSubjects } from "@/lib/api/subjects";
 import { getSessions, updateSession, DAYS } from "@/lib/api/schedules";
 import { createNotification } from "@/lib/api/notifications";
@@ -35,6 +37,14 @@ export default function TeachersPage() {
   const [saving, setSaving] = useState(false);
 
   // Delete confirmation
+  // Password reset
+  const [resetTarget, setResetTarget] = useState<Teacher | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetConfirm, setResetConfirm] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetDone, setResetDone] = useState(false);
+
   const [deleteTarget, setDeleteTarget] = useState<Teacher | null>(null);
   const [deletePlan, setDeletePlan] = useState<ReassignmentPlan | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -84,6 +94,39 @@ export default function TeachersPage() {
     setEditEmail(t.email);
     setEditSubjects(t.subjects ?? []);
     setEditStatus(t.status);
+  }
+
+  function openReset(t: Teacher) {
+    setEditTeacher(null);
+    setResetTarget(t);
+    setResetPassword("");
+    setResetConfirm("");
+    setResetError(null);
+    setResetDone(false);
+  }
+
+  async function handleReset() {
+    if (!resetTarget) return;
+    if (resetPassword.length < MIN_PASSWORD_LENGTH) {
+      setResetError(`The password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+      return;
+    }
+    if (resetPassword !== resetConfirm) {
+      setResetError("The two passwords don't match.");
+      return;
+    }
+    setResetting(true);
+    setResetError(null);
+    try {
+      await resetTeacherPassword(resetTarget.id, resetPassword);
+      setResetDone(true);
+      setResetPassword("");
+      setResetConfirm("");
+    } catch (e) {
+      setResetError(e instanceof Error ? e.message : "Could not reset the password.");
+    } finally {
+      setResetting(false);
+    }
   }
 
   function toggleSubject(name: string) {
@@ -319,12 +362,65 @@ export default function TeachersPage() {
               </select>
             </div>
 
-            <div className="flex justify-end gap-3 pt-2 border-t border-border">
-              <Button variant="ghost" onClick={() => setEditTeacher(null)}>Cancel</Button>
-              <Button onClick={handleSave} loading={saving}><Pencil size={14} />Save Changes</Button>
+            <div className="flex items-center gap-3 pt-2 border-t border-border">
+              <Button variant="secondary" onClick={() => openReset(editTeacher)}><KeyRound size={14} />Reset Password</Button>
+              <div className="flex gap-3 ml-auto">
+                <Button variant="ghost" onClick={() => setEditTeacher(null)}>Cancel</Button>
+                <Button onClick={handleSave} loading={saving}><Pencil size={14} />Save Changes</Button>
+              </div>
             </div>
           </div>
         )}
+      </Modal>
+
+      {/* Reset password modal */}
+      <Modal
+        open={!!resetTarget}
+        onClose={() => setResetTarget(null)}
+        title="Reset Password"
+        subtitle={resetTarget ? `${resetTarget.name} · ${resetTarget.email}` : undefined}
+      >
+        {resetTarget && (resetDone ? (
+          <div className="flex flex-col gap-4">
+            <p className="text-sm text-success bg-success-bg border border-success/30 rounded-lg px-3 py-2">
+              Password reset. Give the new password to {resetTarget.name} privately, and ask them to change it after logging in.
+            </p>
+            <div className="flex justify-end pt-2 border-t border-border">
+              <Button onClick={() => setResetTarget(null)}>Done</Button>
+            </div>
+          </div>
+        ) : (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => { e.preventDefault(); handleReset(); }}
+          >
+            <p className="text-sm text-muted">
+              Set a temporary password. Their current password stops working straight away.
+            </p>
+            {resetError && (
+              <p className="text-sm text-error bg-error-bg border border-error-border rounded-lg px-3 py-2">{resetError}</p>
+            )}
+            <Input
+              label="New password"
+              type="password"
+              autoComplete="new-password"
+              value={resetPassword}
+              onChange={(e) => setResetPassword(e.target.value)}
+              hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
+            />
+            <Input
+              label="Confirm new password"
+              type="password"
+              autoComplete="new-password"
+              value={resetConfirm}
+              onChange={(e) => setResetConfirm(e.target.value)}
+            />
+            <div className="flex justify-end gap-3 pt-2 border-t border-border">
+              <Button type="button" variant="ghost" onClick={() => setResetTarget(null)}>Cancel</Button>
+              <Button type="submit" loading={resetting}><KeyRound size={14} />Reset Password</Button>
+            </div>
+          </form>
+        ))}
       </Modal>
 
       {/* Delete confirmation modal */}

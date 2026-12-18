@@ -69,14 +69,41 @@ export interface Droid {
   serialNumber: string; // e.g. EB-9921-X1
   assignedRoom: string;
   firmware: string; // e.g. v2.1.4
-  battery: number; // 0–100
+  battery: number | null; // 0–100; null when the droid can't read a battery (e.g. a plain power bank)
   lastPing: string; // relative string e.g. "2 mins ago"
   lastPingAt?: string; // ISO time of the last heartbeat; absent until the droid first reports in
   status: "active" | "inactive" | "offline";
-  telemetryNotes?: string;
+  telemetryNotes?: string; // the admin's own notes
+  health?: DroidHealth; // reported with every heartbeat
 }
 
-export type CreateDroidInput = Omit<Droid, "id" | "droidId" | "battery" | "lastPing" | "status">;
+// The droid's condition from its last heartbeat. Anything the Pi couldn't read is missing.
+export interface DroidHealth {
+  cpuTempC?: number;
+  wifiSignalDbm?: number;   // e.g. -55 (good) to -80 (poor)
+  uptimeSec?: number;
+  underVoltage?: boolean;   // the power supply is too weak, now or since boot
+  cameraOk?: boolean;
+  micOk?: boolean;
+  inLesson?: boolean;
+  ipAddress?: string;
+}
+
+export type CreateDroidInput = Omit<Droid, "id" | "droidId" | "battery" | "lastPing" | "status" | "health">;
+
+// One entry of the backend's audit trail (who did what, never the data itself)
+export interface AuditLogEntry {
+  id: string;
+  userId: string | null;
+  role: string | null;
+  email: string | null;
+  action: string;     // view | create | update | delete | login | login_failed
+  entity: string;     // e.g. students, teachers, droids
+  targetId: string | null;
+  statusCode?: number;
+  ip?: string;
+  timestamp: string;
+}
 
 export type SessionDay = "monday" | "tuesday" | "wednesday" | "thursday" | "friday";
 

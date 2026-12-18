@@ -14,3 +14,8 @@ export type UpdateStudentInput = Partial<Pick<Student, "name" | "icNumber" | "cl
 export async function updateStudent(id: string, patch: UpdateStudentInput): Promise<void> {
   await apiClient.patch(`/students/${id}`, patch);
 }
+
+// Also removes the student's results from past session reports.
+export async function deleteStudent(id: string): Promise<void> {
+  await apiClient.delete(`/students/${id}`);
+}
