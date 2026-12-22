@@ -169,6 +169,7 @@ export interface StudentEngagement {
   poseDistribution?: Record<string, number>;        // forward / down / side / away, % of frames
   expressionDistribution?: Record<string, number>;  // attentive / neutral / drowsy / yawning
   postureDistribution?: Record<string, number>;     // hand_raised / leaning_in / neutral / head_down / slouched
+  stateDistribution?: Record<string, number>;       // focused / engaged / distracted / spacing_out / sleepy / anxious
   timeline?: TimelinePoint[];                       // one point per droid scan of this student
 }
 
