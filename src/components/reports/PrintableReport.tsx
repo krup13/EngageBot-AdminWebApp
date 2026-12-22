@@ -4,6 +4,7 @@
 
 import type { SessionReport, StudentEngagement, TimelinePoint } from "@/lib/types";
 import { SCAN_INTERVAL_SEC, clock, hasExactTimes, lessonStart, pointTime, scanLog, seenRange } from "@/lib/scans";
+import { STATES_NOTE, STATE_LABELS, classStates, describeStates, mainState, mergeDists } from "@/lib/states";
 
 // Paper is always white, so these colours are fixed rather than theme tokens.
 const INK = "#1C1C1C";
@@ -113,8 +114,10 @@ function top(dist?: Record<string, number>): [string, number] | null {
   return entries.length ? entries.reduce((a, b) => (b[1] > a[1] ? b : a)) : null;
 }
 
-// The most telling behaviour: a pose away from the board first, then drowsiness, then posture.
-function mostlyOf(dists: { pose?: Record<string, number>; expression?: Record<string, number>; posture?: Record<string, number> }): string {
+// The droid's own state if the report has one. Otherwise the most telling behaviour: a pose away from the board first, then drowsiness, then posture.
+function mostlyOf(dists: { state?: Record<string, number>; pose?: Record<string, number>; expression?: Record<string, number>; posture?: Record<string, number> }): string {
+  const state = mainState(dists.state);
+  if (state) return state;
   const pose = top(dists.pose);
   if (pose && pose[0] !== "forward") return `${POSE[pose[0]] ?? pose[0]} ${pose[1]}% of the time`;
   const expr = top(dists.expression);
@@ -123,14 +126,6 @@ function mostlyOf(dists: { pose?: Record<string, number>; expression?: Record<st
   if (posture && posture[0] !== "neutral") return POSTURE[posture[0]] ?? posture[0];
   if (expr) return EXPRESSION[expr[0]] ?? expr[0];
   return pose ? POSE[pose[0]] ?? pose[0] : "—";
-}
-
-// Average several percentage distributions key by key.
-function mergeDists(dists: (Record<string, number> | undefined)[]): Record<string, number> | undefined {
-  const present = dists.filter((d): d is Record<string, number> => !!d && Object.keys(d).length > 0);
-  if (!present.length) return undefined;
-  const keys = new Set(present.flatMap((d) => Object.keys(d)));
-  return Object.fromEntries([...keys].map((k) => [k, round(avg(present.map((d) => d[k] ?? 0)))]));
 }
 
 // Per-student averages across several lessons.
@@ -153,6 +148,7 @@ function summariseStudents(sessions: SessionReport[]): StudentSummary[] {
     lessons: rows.length,
     focus: round(avg(rows.map((r) => r.e.focusScore))),
     mostly: mostlyOf({
+      state: mergeDists(rows.map((r) => r.e.stateDistribution)),
       pose: mergeDists(rows.map((r) => r.e.poseDistribution)),
       expression: mergeDists(rows.map((r) => r.e.expressionDistribution)),
       posture: mergeDists(rows.map((r) => r.e.postureDistribution)),
@@ -348,6 +344,7 @@ function Legend() {
 
 const READING_NOTES: [string, string][] = [
   ["How focus is measured", "The classroom droid estimates each student's focus every 5 seconds from head pose, eye and mouth openness, and upper-body posture."],
+  ["Student states", STATES_NOTE],
   ["Privacy", "No images or video are stored. Only these measurements are kept."],
 ];
 
@@ -467,6 +464,7 @@ function LessonPage({ session }: { session: SessionReport }) {
   const minutes = minutesBetween(session.startTime, session.endTime);
   const scans = scanLog(session);
   const exact = hasExactTimes(session);
+  const states = classStates(session.studentEngagements);
 
   return (
     <>
@@ -518,6 +516,12 @@ function LessonPage({ session }: { session: SessionReport }) {
         </div>
       </div>
 
+      {states && (
+        <p className="text-[10.5px] mb-4" style={{ color: MUTED }}>
+          <strong style={{ color: INK }}>What students were doing:</strong> {describeStates(states)}
+        </p>
+      )}
+
       <h2 className="text-[13px] font-semibold">Students</h2>
       <p className="text-[10px] mb-2" style={{ color: MUTED }}>Sorted by focus, lowest first. Trend shows focus across the lesson.</p>
       {unknown.length > 0 && (
@@ -540,7 +544,7 @@ function LessonPage({ session }: { session: SessionReport }) {
               `${e.focusScore}%`,
               <Sparkline key="s" values={trendOf(e.timeline)} color={LEVEL_COLOR[l]} />,
               <span key="seen" className="whitespace-nowrap" style={{ color: MUTED }}>{seenRange(e, session)}</span>,
-              <span key="m" style={{ color: MUTED }}>{mostlyOf({ pose: e.poseDistribution, expression: e.expressionDistribution, posture: e.postureDistribution })}</span>,
+              <span key="m" style={{ color: MUTED }}>{mostlyOf({ state: e.stateDistribution, pose: e.poseDistribution, expression: e.expressionDistribution, posture: e.postureDistribution })}</span>,
               `${e.distractedCount}×`,
             ];
           })}
@@ -635,6 +639,7 @@ export function MonthlyPrintReport({
 
   const allRows = ordered.flatMap((s) => s.studentEngagements);
   const behaviour: [string, Record<string, number> | undefined, Record<string, string>][] = [
+    ["States", classStates(allRows), STATE_LABELS],
     ["Where students were looking", mergeDists(allRows.map((e) => e.poseDistribution)), POSE],
     ["Expression", mergeDists(allRows.map((e) => e.expressionDistribution)), EXPRESSION],
     ["Posture", mergeDists(allRows.map((e) => e.postureDistribution)), POSTURE],

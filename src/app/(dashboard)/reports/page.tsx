@@ -12,6 +12,7 @@ import {
   Clock,
 } from "lucide-react";
 import { SCAN_INTERVAL_SEC, clock, hasExactTimes, scanLog, seenRange } from "@/lib/scans";
+import { STATES_NOTE, classStates, describeStates, mainState } from "@/lib/states";
 import { TabToggle } from "@/components/ui/TabToggle";
 import { Badge, StatusBadge } from "@/components/ui/Badge";
 import { StatCard } from "@/components/dashboard/StatCard";
@@ -77,12 +78,19 @@ const MONTHS = [
 
 function StudentTable({ session }: { session: SessionReport }) {
   const engagements: StudentEngagement[] = session.studentEngagements;
+  const states = classStates(engagements);
   return (
     <div className="border-t border-border overflow-x-auto">
+      {states && (
+        <div className="px-5 py-3 border-b border-border text-sm">
+          <p className="text-text"><span className="font-medium">Whole class:</span> {describeStates(states)}</p>
+          <p className="mt-1 text-xs text-muted">{STATES_NOTE}</p>
+        </div>
+      )}
       <table className="w-full text-sm">
         <thead>
           <tr className="bg-subtle border-b border-border">
-            {["Student", "Engagement", "Focus", "Distractions", "Participation", "Seen by droid"].map((h) => (
+            {["Student", "Engagement", "Most of the time", "Focus", "Distractions", "Participation", "Seen by droid"].map((h) => (
               <th
                 key={h}
                 className="px-4 py-2.5 text-left text-xs font-semibold text-muted uppercase tracking-wide"
@@ -102,6 +110,7 @@ function StudentTable({ session }: { session: SessionReport }) {
                   variant={engagementVariant(se.engagementLevel)}
                 />
               </td>
+              <td className="px-4 py-2.5 text-text whitespace-nowrap">{mainState(se.stateDistribution) ?? "—"}</td>
               <td className="px-4 py-2.5 text-text">{se.focusScore}%</td>
               <td className="px-4 py-2.5 text-text">{se.distractedCount}</td>
               <td className="px-4 py-2.5 text-text">{se.participationScore}%</td>
